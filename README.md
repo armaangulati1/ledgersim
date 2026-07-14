@@ -73,8 +73,9 @@ This matters, so it is near the top.
 - There is no ISO 20022, no real payments rail, no settlement network, no
   production hardening, and no regulatory or compliance claim of any kind.
 - The agent layer is scored on a small golden set with field-level exact match,
-  and every miss is disclosed. Live accuracy numbers are marked PENDING until the
-  eval runs against the real model.
+  and every miss is disclosed. The reported numbers come from a real run against
+  the live model, and the Eval section states the limits of a self-authored
+  19-spec set plainly.
 - Money math uses `decimal.Decimal` everywhere. Floats are never used for money.
 - Offline tests: run `pytest -m "not network" -q`. The exact count is stated
   below and the live LLM tests are excluded from that command.
@@ -189,11 +190,39 @@ and missing fields that must map to defaults or the MISSING flag). The harness
 exact-match accuracy, and prints an overall number, a per-field breakdown, and
 every miss with expected versus got.
 
-Live eval status: PENDING. No `ANTHROPIC_API_KEY` was available in the build
-environment, so the live accuracy numbers have not been produced. No accuracy
-figure is reported here rather than a fabricated one. The scorer itself is fully
-tested offline with synthetic known-answer runs, and the harness runs against
-the real model once a key is present:
+Live results (run 2026-07-14, model `claude-sonnet-5`):
+
+```
+Overall field accuracy: 114/114 = 100.0%
+
+Per-field accuracy:
+  apy                     19/19  100.0%
+  accrual_precision       19/19  100.0%
+  payout_day              19/19  100.0%
+  overdraft_limit         19/19  100.0%
+  maintenance_fee         19/19  100.0%
+  fee_waiver_threshold    19/19  100.0%
+
+Misses: none
+```
+
+Read the perfect score with the right caveats. The golden set is small (19
+specs, 114 field checks) and was authored by this project, so it measures the
+extraction pipeline against the failure modes we thought to include, not
+against adversarial real-world product sheets. A larger or independently
+authored set could well surface misses. What the run does establish is that the
+full pipeline (prompt, JSON extraction, Decimal boundary, type and range
+validation, MISSING handling) survives contact with the real model on every
+difficulty tier in the set, including the unit traps and distractor numbers.
+
+Getting to this table also took three real bug fixes, which is the point of
+running evals live instead of assuming: the model API rejected a deprecated
+`temperature` parameter, JSON numeric literals arrived as floats and tripped
+the ledger's no-float rule for money until the boundary parsed them into
+`Decimal`, and the reasoning model prepended a thinking block that broke naive
+`content[0]` response reading. Each fix has a regression test.
+
+To reproduce (the key is sourced at runtime and never committed):
 
 ```bash
 set -a; source /path/to/.env; set +a
@@ -201,7 +230,8 @@ python evals/run_eval.py
 ```
 
 When the key is absent, `run_eval.py` prints a clear message and exits without
-inventing numbers.
+inventing numbers. A failed extraction on any single spec is scored as misses
+on that spec rather than aborting the run.
 
 ## Install and run
 

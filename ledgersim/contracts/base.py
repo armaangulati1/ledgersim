@@ -80,7 +80,9 @@ def _coerce(param: Parameter, value):
         try:
             return Decimal(value) if not isinstance(value, Decimal) else value
         except Exception as exc:  # noqa: BLE001 - normalise to a typed error
-            raise ParamValidationError(f"{param.name}: cannot parse Decimal from {value!r}") from exc
+            raise ParamValidationError(
+                f"{param.name}: cannot parse Decimal from {value!r}"
+            ) from exc
     if param.kind is int:
         if isinstance(value, bool):
             raise ParamValidationError(f"{param.name}: bool is not a valid int")

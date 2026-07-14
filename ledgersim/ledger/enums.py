@@ -20,24 +20,24 @@ deposit credits the customer.
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 
-class Tside(str, Enum):
+class Tside(StrEnum):
     """Which side of the ledger an account naturally increases on."""
 
     ASSET = "ASSET"
     LIABILITY = "LIABILITY"
 
 
-class Direction(str, Enum):
+class Direction(StrEnum):
     """A single posting is either a debit or a credit."""
 
     DEBIT = "DEBIT"
     CREDIT = "CREDIT"
 
 
-class Phase(str, Enum):
+class Phase(StrEnum):
     """Balance phase for a posting.
 
     PENDING_OUT and PENDING_IN model authorised-but-not-settled movements (an

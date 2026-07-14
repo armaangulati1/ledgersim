@@ -17,6 +17,8 @@ import sys
 from pathlib import Path
 
 from ledgersim.agent import AnthropicClient, format_report, score, spec_to_params
+from ledgersim.agent.spec_to_params import ExtractionError
+from ledgersim.contracts.base import ParamValidationError
 
 GOLDEN_PATH = Path(__file__).parent / "golden_specs.jsonl"
 
@@ -46,9 +48,13 @@ def main() -> int:
     client = AnthropicClient()
     predictions: dict[str, dict] = {}
     for spec in golden:
-        params = spec_to_params(spec["text"], client)
-        predictions[spec["id"]] = params
-        print(f"scored {spec['id']}", file=sys.stderr)
+        # A failed extraction is a result, not a crash: the spec keeps no
+        # prediction and score() counts every one of its fields as a miss.
+        try:
+            predictions[spec["id"]] = spec_to_params(spec["text"], client)
+            print(f"scored {spec['id']}", file=sys.stderr)
+        except (ExtractionError, ParamValidationError) as exc:
+            print(f"FAILED {spec['id']}: {exc}", file=sys.stderr)
 
     report = score(golden, predictions)
     print(format_report(report))

@@ -40,6 +40,17 @@ def test_spec_to_params_parses_and_validates():
     assert params["accrual_precision"] == 5
 
 
+def test_json_number_money_arrives_as_decimal_not_float():
+    # A model answering with bare JSON numbers is valid JSON; the boundary must
+    # turn reals into Decimal (preserving the literal digits) instead of
+    # tripping the ledger's no-float rule. Regression for the first live run.
+    mock = Mock('{"apy": 0.025, "maintenance_fee": 5.00, "payout_day": 1}')
+    params = spec_to_params("2.5% APY, $5 fee", mock)
+    assert params["apy"] == Decimal("0.025")
+    assert params["maintenance_fee"] == Decimal("5.00")
+    assert params["payout_day"] == 1
+
+
 def test_spec_to_params_flags_missing_apy():
     mock = Mock(json.dumps({"maintenance_fee": "5", "fee_waiver_threshold": "1500"}))
     params = spec_to_params("checking only", mock)

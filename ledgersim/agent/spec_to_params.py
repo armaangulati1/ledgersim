@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 
 from ..contracts.base import validate_params
 from .client import LLMClient
@@ -22,7 +23,11 @@ def _extract_json(text: str) -> dict:
         raise ExtractionError(f"no JSON object found in model output: {text!r}")
     snippet = text[start : end + 1]
     try:
-        data = json.loads(snippet)
+        # JSON has no Decimal type, so a model answering 0.025 for an APY is
+        # correct JSON that must not arrive as a float. Parsing reals straight
+        # into Decimal preserves the literal digits and satisfies the ledger's
+        # no-float rule for money.
+        data = json.loads(snippet, parse_float=Decimal)
     except json.JSONDecodeError as exc:
         raise ExtractionError(f"model output was not valid JSON: {snippet!r}") from exc
     if not isinstance(data, dict):

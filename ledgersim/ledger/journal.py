@@ -159,6 +159,10 @@ class Ledger:
     def journal(self) -> list[JournalEntry]:
         return list(self._journal)
 
+    @property
+    def accounts(self) -> list[Account]:
+        return list(self._accounts.values())
+
     def pending_ids(self) -> list[str]:
         return list(self._pending)
 

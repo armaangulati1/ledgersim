@@ -41,4 +41,19 @@ class AnthropicClient:
             max_tokens=1024,
             messages=[{"role": "user", "content": prompt}],
         )
-        return message.content[0].text
+        return _text_from_content(message.content)
+
+
+def _text_from_content(content) -> str:
+    """Join the text blocks of a response, skipping thinking or tool blocks.
+
+    Reasoning models may prepend a thinking block, so the first content block
+    is not necessarily the answer.
+    """
+
+    text = "".join(
+        block.text for block in content if getattr(block, "type", None) == "text"
+    )
+    if not text:
+        raise ValueError(f"model response contained no text blocks: {content!r}")
+    return text

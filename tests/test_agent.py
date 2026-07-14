@@ -40,6 +40,24 @@ def test_spec_to_params_parses_and_validates():
     assert params["accrual_precision"] == 5
 
 
+def test_text_extraction_skips_thinking_blocks():
+    # Reasoning models prepend a thinking block, so content[0] is not the
+    # answer. Regression for the second live run.
+    from ledgersim.agent.client import _text_from_content
+
+    class Block:
+        def __init__(self, type, text=None):
+            self.type = type
+            if text is not None:
+                self.text = text
+
+    content = [Block("thinking"), Block("text", '{"apy": "0.02"}'), Block("text", " done")]
+    assert _text_from_content(content) == '{"apy": "0.02"} done'
+
+    with pytest.raises(ValueError):
+        _text_from_content([Block("thinking")])
+
+
 def test_json_number_money_arrives_as_decimal_not_float():
     # A model answering with bare JSON numbers is valid JSON; the boundary must
     # turn reals into Decimal (preserving the literal digits) instead of

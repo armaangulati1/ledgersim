@@ -215,13 +215,13 @@ pip install -e ".[agent]"      # optional: adds the Anthropic SDK for layer 3
 Run the offline test suite and the linter:
 
 ```bash
-pytest -m "not network" -q     # 61 tests pass, the 1 live test is excluded
+pytest -m "not network" -q     # 62 tests pass, the 1 live test is excluded
 ruff check .
 ```
 
 ## Test coverage
 
-The default command `pytest -m "not network" -q` runs 61 offline tests and
+The default command `pytest -m "not network" -q` runs 62 offline tests and
 excludes 1 network-marked live test. Coverage includes: unbalanced batches
 rejected; hold settlement and release; the 30-day savings accrual reconciled to
 an independently computed closed-form value; month-boundary payout; overdraft

@@ -53,7 +53,7 @@ def main() -> int:
         try:
             predictions[spec["id"]] = spec_to_params(spec["text"], client)
             print(f"scored {spec['id']}", file=sys.stderr)
-        except (ExtractionError, ParamValidationError) as exc:
+        except (ValueError, ExtractionError, ParamValidationError) as exc:
             print(f"FAILED {spec['id']}: {exc}", file=sys.stderr)
 
     report = score(golden, predictions)

@@ -8,13 +8,13 @@ import pytest
 
 from ledgersim.ledger import (
     Account,
+    BalanceSide,
     Direction,
     Ledger,
     Phase,
     Posting,
-    PostingInstructionBatch,
+    PostingBatch,
     SettlementError,
-    Tside,
     UnbalancedBatchError,
     UnknownAccountError,
     UnknownPostingError,
@@ -25,8 +25,8 @@ from ledgersim.ledger import (
 
 def build_ledger() -> Ledger:
     ledger = Ledger()
-    ledger.register_account(Account("cust", "USD", Tside.LIABILITY))
-    ledger.register_account(Account("cash", "USD", Tside.ASSET))
+    ledger.register_account(Account("cust", "USD", BalanceSide.LIABILITY))
+    ledger.register_account(Account("cash", "USD", BalanceSide.ASSET))
     return ledger
 
 
@@ -45,13 +45,13 @@ def deposit(ledger: Ledger, amount: str) -> None:
 
 
 def test_signed_delta_asset_debit_increases():
-    assert signed_delta(Tside.ASSET, Direction.DEBIT, Decimal("10")) == Decimal("10")
-    assert signed_delta(Tside.ASSET, Direction.CREDIT, Decimal("10")) == Decimal("-10")
+    assert signed_delta(BalanceSide.ASSET, Direction.DEBIT, Decimal("10")) == Decimal("10")
+    assert signed_delta(BalanceSide.ASSET, Direction.CREDIT, Decimal("10")) == Decimal("-10")
 
 
 def test_signed_delta_liability_credit_increases():
-    assert signed_delta(Tside.LIABILITY, Direction.CREDIT, Decimal("10")) == Decimal("10")
-    assert signed_delta(Tside.LIABILITY, Direction.DEBIT, Decimal("10")) == Decimal("-10")
+    assert signed_delta(BalanceSide.LIABILITY, Direction.CREDIT, Decimal("10")) == Decimal("10")
+    assert signed_delta(BalanceSide.LIABILITY, Direction.DEBIT, Decimal("10")) == Decimal("-10")
 
 
 # -- posting basics -----------------------------------------------------------
@@ -78,7 +78,7 @@ def test_posting_amount_must_be_positive():
 
 def test_unbalanced_batch_rejected():
     ledger = build_ledger()
-    batch = PostingInstructionBatch(
+    batch = PostingBatch(
         postings=[Posting("cust", Decimal("10"), Direction.CREDIT, "USD")]
     )
     with pytest.raises(UnbalancedBatchError):
@@ -88,7 +88,7 @@ def test_unbalanced_batch_rejected():
 def test_unbalanced_batch_leaves_ledger_untouched():
     ledger = build_ledger()
     deposit(ledger, "100")
-    batch = PostingInstructionBatch(
+    batch = PostingBatch(
         postings=[Posting("cust", Decimal("10"), Direction.CREDIT, "USD")]
     )
     with pytest.raises(UnbalancedBatchError):
@@ -99,11 +99,11 @@ def test_unbalanced_batch_leaves_ledger_untouched():
 
 def test_balanced_batch_across_two_assets():
     ledger = Ledger()
-    ledger.register_account(Account("a", "USD", Tside.ASSET))
-    ledger.register_account(Account("b", "USD", Tside.LIABILITY))
-    ledger.register_account(Account("c", "EUR", Tside.ASSET))
-    ledger.register_account(Account("d", "EUR", Tside.LIABILITY))
-    batch = PostingInstructionBatch(
+    ledger.register_account(Account("a", "USD", BalanceSide.ASSET))
+    ledger.register_account(Account("b", "USD", BalanceSide.LIABILITY))
+    ledger.register_account(Account("c", "EUR", BalanceSide.ASSET))
+    ledger.register_account(Account("d", "EUR", BalanceSide.LIABILITY))
+    batch = PostingBatch(
         postings=[
             Posting("a", Decimal("10"), Direction.DEBIT, "USD"),
             Posting("b", Decimal("10"), Direction.CREDIT, "USD"),
@@ -118,10 +118,10 @@ def test_balanced_batch_across_two_assets():
 
 def test_batch_balanced_in_one_asset_but_not_another_rejected():
     ledger = Ledger()
-    ledger.register_account(Account("a", "USD", Tside.ASSET))
-    ledger.register_account(Account("b", "USD", Tside.LIABILITY))
-    ledger.register_account(Account("c", "EUR", Tside.ASSET))
-    batch = PostingInstructionBatch(
+    ledger.register_account(Account("a", "USD", BalanceSide.ASSET))
+    ledger.register_account(Account("b", "USD", BalanceSide.LIABILITY))
+    ledger.register_account(Account("c", "EUR", BalanceSide.ASSET))
+    batch = PostingBatch(
         postings=[
             Posting("a", Decimal("10"), Direction.DEBIT, "USD"),
             Posting("b", Decimal("10"), Direction.CREDIT, "USD"),
@@ -142,7 +142,7 @@ def test_unknown_account_rejected():
 
 
 def test_net_by_asset_reports_imbalance():
-    batch = PostingInstructionBatch(
+    batch = PostingBatch(
         postings=[
             Posting("a", Decimal("10"), Direction.DEBIT, "USD"),
             Posting("b", Decimal("4"), Direction.CREDIT, "USD"),
@@ -157,11 +157,11 @@ def test_net_by_asset_reports_imbalance():
 
 def pending_hold(ledger: Ledger, amount: str, pid: str) -> None:
     ledger.post_batch(
-        PostingInstructionBatch(
+        PostingBatch(
             postings=[
-                Posting("cust", Decimal(amount), Direction.DEBIT, "USD", Phase.PENDING_OUT, pid),
+                Posting("cust", Decimal(amount), Direction.DEBIT, "USD", Phase.AUTH_OUTGOING, pid),
                 Posting(
-                    "cash", Decimal(amount), Direction.CREDIT, "USD", Phase.PENDING_OUT, pid + "b"
+                    "cash", Decimal(amount), Direction.CREDIT, "USD", Phase.AUTH_OUTGOING, pid + "b"
                 ),
             ]
         )
@@ -172,8 +172,8 @@ def test_pending_hold_moves_available_but_not_committed():
     ledger = build_ledger()
     deposit(ledger, "1000")
     pending_hold(ledger, "200", "h1")
-    assert ledger.balance("cust", "USD", Phase.COMMITTED) == Decimal("1000")
-    assert ledger.balance("cust", "USD", Phase.PENDING_OUT) == Decimal("-200")
+    assert ledger.balance("cust", "USD", Phase.SETTLED) == Decimal("1000")
+    assert ledger.balance("cust", "USD", Phase.AUTH_OUTGOING) == Decimal("-200")
     assert ledger.available_balance("cust", "USD") == Decimal("800")
 
 
@@ -183,8 +183,8 @@ def test_pending_settlement_moves_to_committed():
     pending_hold(ledger, "200", "h1")
     ledger.settle("h1")
     ledger.settle("h1b")
-    assert ledger.balance("cust", "USD", Phase.COMMITTED) == Decimal("800")
-    assert ledger.balance("cust", "USD", Phase.PENDING_OUT) == Decimal("0")
+    assert ledger.balance("cust", "USD", Phase.SETTLED) == Decimal("800")
+    assert ledger.balance("cust", "USD", Phase.AUTH_OUTGOING) == Decimal("0")
 
 
 def test_partial_settlement():
@@ -192,10 +192,10 @@ def test_partial_settlement():
     deposit(ledger, "1000")
     pending_hold(ledger, "200", "h1")
     ledger.settle("h1", Decimal("50"))
-    assert ledger.balance("cust", "USD", Phase.COMMITTED) == Decimal("950")
-    assert ledger.balance("cust", "USD", Phase.PENDING_OUT) == Decimal("-150")
+    assert ledger.balance("cust", "USD", Phase.SETTLED) == Decimal("950")
+    assert ledger.balance("cust", "USD", Phase.AUTH_OUTGOING) == Decimal("-150")
     ledger.settle("h1")  # remaining 150
-    assert ledger.balance("cust", "USD", Phase.PENDING_OUT) == Decimal("0")
+    assert ledger.balance("cust", "USD", Phase.AUTH_OUTGOING) == Decimal("0")
 
 
 def test_pending_release_cancels_without_committing():
@@ -204,8 +204,8 @@ def test_pending_release_cancels_without_committing():
     pending_hold(ledger, "200", "h1")
     ledger.release("h1")
     ledger.release("h1b")
-    assert ledger.balance("cust", "USD", Phase.COMMITTED) == Decimal("1000")
-    assert ledger.balance("cust", "USD", Phase.PENDING_OUT) == Decimal("0")
+    assert ledger.balance("cust", "USD", Phase.SETTLED) == Decimal("1000")
+    assert ledger.balance("cust", "USD", Phase.AUTH_OUTGOING) == Decimal("0")
     assert ledger.pending_ids() == []
 
 

@@ -15,7 +15,7 @@ from ledgersim.contracts import (
 )
 from ledgersim.contracts.base import ParamValidationError
 from ledgersim.contracts.internal_accounts import EXTERNAL_CASH
-from ledgersim.ledger import Account, Ledger, Tside, make_transfer
+from ledgersim.ledger import Account, BalanceSide, Ledger, make_transfer
 
 ASSET = "USD"
 FIVE_DP = Decimal("0.00001")
@@ -24,7 +24,7 @@ CENTS = Decimal("0.01")
 
 def fresh_ledger() -> Ledger:
     ledger = Ledger()
-    ledger.register_account(Account("cust", ASSET, Tside.LIABILITY))
+    ledger.register_account(Account("cust", ASSET, BalanceSide.LIABILITY))
     setup_internal_accounts(ledger, ASSET)
     return ledger
 

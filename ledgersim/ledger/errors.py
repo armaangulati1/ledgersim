@@ -12,7 +12,7 @@ class LedgerError(Exception):
 
 
 class UnbalancedBatchError(LedgerError):
-    """A PostingInstructionBatch does not net to zero per asset."""
+    """A PostingBatch does not net to zero per asset."""
 
 
 class UnknownAccountError(LedgerError):

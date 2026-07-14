@@ -4,8 +4,8 @@ A ProductContract declares typed parameters and implements two hooks, mirroring
 the smart-contract-on-a-ledger pattern that cloud-native core banking platforms
 use:
 
-  pre_posting_hook       decides whether an incoming batch is allowed.
-  scheduled_event_hook   emits its own balanced batches on a schedule
+  validate_posting       decides whether an incoming batch is allowed.
+  on_scheduled_event   emits its own balanced batches on a schedule
                          (for example daily interest accrual or a monthly fee).
 
 Nothing here talks to a network or a disk. Parameter validation is shared with
@@ -21,7 +21,7 @@ from decimal import Decimal
 
 from ..ledger.enums import Phase
 from ..ledger.journal import Ledger
-from ..ledger.model import PostingInstructionBatch
+from ..ledger.model import PostingBatch
 
 
 class ParamValidationError(ValueError):
@@ -146,7 +146,7 @@ def validate_params(
 
 @dataclass
 class PostingResponse:
-    """The result of a pre_posting_hook: accept, or reject with a reason."""
+    """The result of a validate_posting: accept, or reject with a reason."""
 
     accepted: bool
     reason: str | None = None
@@ -165,22 +165,27 @@ class BalanceView:
     """Read-only view of balances passed to hooks.
 
     ``history`` maps (account_id, asset) to an ordered mapping of end-of-day
-    committed balances, which lets a hook compute a month's average balance.
+    settled balances, which lets a hook compute a month's average balance.
     """
 
     ledger: Ledger
     history: dict[tuple[str, str], dict[date, Decimal]] = field(default_factory=dict)
 
-    def net(self, account_id: str, asset: str, phase: Phase = Phase.COMMITTED) -> Decimal:
+    def net(self, account_id: str, asset: str, phase: Phase = Phase.SETTLED) -> Decimal:
         return self.ledger.balance(account_id, asset, phase)
 
-    def committed(self, account_id: str, asset: str) -> Decimal:
-        return self.ledger.balance(account_id, asset, Phase.COMMITTED)
+    def settled(self, account_id: str, asset: str) -> Decimal:
+        return self.ledger.balance(account_id, asset, Phase.SETTLED)
 
-    def average_committed(
+    def available(self, account_id: str, asset: str) -> Decimal:
+        """Settled balance net of outgoing authorization holds."""
+
+        return self.ledger.available_balance(account_id, asset)
+
+    def average_settled(
         self, account_id: str, asset: str, start: date, end: date
     ) -> Decimal:
-        """Average of recorded end-of-day committed balances in [start, end]."""
+        """Average of recorded end-of-day settled balances in [start, end]."""
 
         series = self.history.get((account_id, asset), {})
         values = [amount for day, amount in series.items() if start <= day <= end]
@@ -205,14 +210,14 @@ class ProductContract:
     def parameter(self, name: str):
         return self.params[name]
 
-    def pre_posting_hook(
-        self, batch: PostingInstructionBatch, balances: BalanceView
+    def validate_posting(
+        self, batch: PostingBatch, balances: BalanceView
     ) -> PostingResponse:
         return PostingResponse.accept()
 
-    def scheduled_event_hook(
+    def on_scheduled_event(
         self, event: str, on_date: date, balances: BalanceView
-    ) -> list[PostingInstructionBatch]:
+    ) -> list[PostingBatch]:
         return []
 
     def event_schedule(self, event: str, on_date: date) -> bool:

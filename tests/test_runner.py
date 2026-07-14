@@ -16,14 +16,14 @@ from ledgersim.contracts import (
 )
 from ledgersim.contracts.internal_accounts import EXTERNAL_CASH
 from ledgersim.contracts.savings import ACCRUE_INTEREST, APPLY_INTEREST
-from ledgersim.ledger import Account, Ledger, Tside, make_transfer
+from ledgersim.ledger import Account, BalanceSide, Ledger, make_transfer
 
 ASSET = "USD"
 
 
 def checking_ledger() -> Ledger:
     ledger = Ledger()
-    ledger.register_account(Account("chk", ASSET, Tside.LIABILITY))
+    ledger.register_account(Account("chk", ASSET, BalanceSide.LIABILITY))
     setup_internal_accounts(ledger, ASSET)
     return ledger
 
@@ -85,7 +85,7 @@ def test_fee_fires_once_per_month_over_multiple_months():
 
 def test_accrual_fires_every_day_payout_once():
     ledger = Ledger()
-    ledger.register_account(Account("cust", ASSET, Tside.LIABILITY))
+    ledger.register_account(Account("cust", ASSET, BalanceSide.LIABILITY))
     setup_internal_accounts(ledger, ASSET)
     sav = SavingsAccount(account_id="cust", asset=ASSET, apy=Decimal("0.02"), payout_day=15)
     result = run_simulation(

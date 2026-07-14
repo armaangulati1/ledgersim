@@ -1,4 +1,4 @@
-"""Value types for the ledger: Account, Posting, PostingInstructionBatch.
+"""Value types for the ledger: Account, Posting, PostingBatch.
 
 All money amounts are ``decimal.Decimal``. Floats are never used for money.
 """
@@ -9,7 +9,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from .enums import Direction, Phase, Tside
+from .enums import BalanceSide, Direction, Phase
 from .errors import UnbalancedBatchError
 
 
@@ -18,12 +18,12 @@ class Account:
     """A ledger account.
 
     ``currency`` is the account's primary denomination (its default asset).
-    ``tside`` fixes the sign convention (see enums.signed_delta).
+    ``side`` fixes the sign convention (see enums.signed_delta).
     """
 
     id: str
     currency: str
-    tside: Tside
+    side: BalanceSide
 
 
 @dataclass(frozen=True)
@@ -39,7 +39,7 @@ class Posting:
     amount: Decimal
     direction: Direction
     asset: str
-    phase: Phase = Phase.COMMITTED
+    phase: Phase = Phase.SETTLED
     posting_id: str | None = None
 
     def __post_init__(self) -> None:
@@ -50,7 +50,7 @@ class Posting:
 
 
 @dataclass
-class PostingInstructionBatch:
+class PostingBatch:
     """A set of postings applied atomically.
 
     A batch is valid only if, for every asset, total debits equal total credits.
@@ -91,9 +91,9 @@ def make_transfer(
     credit_account: str,
     amount: Decimal,
     asset: str,
-    phase: Phase = Phase.COMMITTED,
+    phase: Phase = Phase.SETTLED,
     posting_id_prefix: str | None = None,
-) -> PostingInstructionBatch:
+) -> PostingBatch:
     """Convenience builder for a balanced two-leg transfer.
 
     Debits one account and credits another for the same amount and asset, which
@@ -102,7 +102,7 @@ def make_transfer(
 
     debit_id = f"{posting_id_prefix}:debit" if posting_id_prefix else None
     credit_id = f"{posting_id_prefix}:credit" if posting_id_prefix else None
-    return PostingInstructionBatch(
+    return PostingBatch(
         postings=[
             Posting(debit_account, amount, Direction.DEBIT, asset, phase, debit_id),
             Posting(credit_account, amount, Direction.CREDIT, asset, phase, credit_id),

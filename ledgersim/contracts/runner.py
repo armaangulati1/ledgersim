@@ -3,8 +3,8 @@
 Given a contract, a ledger, a scenario of external postings keyed by date, and a
 date range, the runner walks each day in order and, for that day:
 
-  1. applies the day's external postings, each gated by pre_posting_hook;
-  2. records the end-of-day committed balance of every account (this feeds the
+  1. applies the day's external postings, each gated by validate_posting;
+  2. records the end-of-day settled balance of every account (this feeds the
      month-average calculation used by fee waivers);
   3. fires every scheduled event that is due that day, posting the batches the
      contract emits.
@@ -20,7 +20,7 @@ from decimal import Decimal
 
 from ..ledger.enums import Phase
 from ..ledger.journal import Ledger
-from ..ledger.model import PostingInstructionBatch
+from ..ledger.model import PostingBatch
 from .base import BalanceView, ProductContract
 
 
@@ -28,7 +28,7 @@ from .base import BalanceView, ProductContract
 class Rejection:
     on_date: date
     reason: str
-    batch: PostingInstructionBatch
+    batch: PostingBatch
 
 
 @dataclass
@@ -49,7 +49,7 @@ def run_simulation(
     *,
     contract: ProductContract,
     ledger: Ledger,
-    scenario: dict[date, list[PostingInstructionBatch]] | None,
+    scenario: dict[date, list[PostingBatch]] | None,
     start: date,
     end: date,
 ) -> SimulationResult:
@@ -66,26 +66,26 @@ def run_simulation(
     for day in _daterange(start, end):
         result.days += 1
 
-        # 1. external postings, gated by the contract's pre_posting_hook.
+        # 1. external postings, gated by the contract's validate_posting.
         for batch in scenario.get(day, []):
-            response = contract.pre_posting_hook(batch, view)
+            response = contract.validate_posting(batch, view)
             if response.accepted:
                 ledger.post_batch(batch)
             else:
                 result.rejections.append(Rejection(day, response.reason or "rejected", batch))
 
-        # 2. record end-of-day committed balances for every account.
+        # 2. record end-of-day settled balances for every account.
         for account in ledger.accounts:
             key = (account.id, account.currency)
             history.setdefault(key, {})[day] = ledger.balance(
-                account.id, account.currency, Phase.COMMITTED
+                account.id, account.currency, Phase.SETTLED
             )
 
         # 3. scheduled events due today, in the contract's declared order.
         for event in contract.EVENT_TYPES:
             if contract.event_schedule(event, day):
                 result.events_fired.append((day, event))
-                for batch in contract.scheduled_event_hook(event, day, view):
+                for batch in contract.on_scheduled_event(event, day, view):
                     ledger.post_batch(batch)
 
     return result

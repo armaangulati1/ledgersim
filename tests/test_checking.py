@@ -13,14 +13,14 @@ from ledgersim.contracts import (
 )
 from ledgersim.contracts.base import BalanceView
 from ledgersim.contracts.internal_accounts import EXTERNAL_CASH
-from ledgersim.ledger import Account, Ledger, Tside, make_transfer
+from ledgersim.ledger import Account, BalanceSide, Ledger, make_transfer
 
 ASSET = "USD"
 
 
 def fresh_ledger() -> Ledger:
     ledger = Ledger()
-    ledger.register_account(Account("chk", ASSET, Tside.LIABILITY))
+    ledger.register_account(Account("chk", ASSET, BalanceSide.LIABILITY))
     setup_internal_accounts(ledger, ASSET)
     return ledger
 
@@ -44,7 +44,7 @@ def test_overdraft_exactly_at_limit_accepted():
     ledger = fresh_ledger()
     chk = CheckingAccount(account_id="chk", asset=ASSET, overdraft_limit=Decimal("100.00"))
     view = BalanceView(ledger)
-    response = chk.pre_posting_hook(withdrawal(Decimal("100.00")), view)
+    response = chk.validate_posting(withdrawal(Decimal("100.00")), view)
     assert response.accepted
 
 
@@ -52,7 +52,7 @@ def test_overdraft_one_cent_over_rejected():
     ledger = fresh_ledger()
     chk = CheckingAccount(account_id="chk", asset=ASSET, overdraft_limit=Decimal("100.00"))
     view = BalanceView(ledger)
-    response = chk.pre_posting_hook(withdrawal(Decimal("100.01")), view)
+    response = chk.validate_posting(withdrawal(Decimal("100.01")), view)
     assert not response.accepted
     assert "overdraft" in response.reason
 
@@ -63,8 +63,8 @@ def test_overdraft_with_existing_balance():
     ledger.post_batch(deposit(Decimal("200.00")))
     view = BalanceView(ledger)
     # 200 balance, 50 overdraft -> can withdraw up to 250.
-    assert chk.pre_posting_hook(withdrawal(Decimal("250.00")), view).accepted
-    assert not chk.pre_posting_hook(withdrawal(Decimal("250.01")), view).accepted
+    assert chk.validate_posting(withdrawal(Decimal("250.00")), view).accepted
+    assert not chk.validate_posting(withdrawal(Decimal("250.01")), view).accepted
 
 
 def test_within_balance_always_accepted():
@@ -72,8 +72,8 @@ def test_within_balance_always_accepted():
     chk = CheckingAccount(account_id="chk", asset=ASSET)  # zero overdraft
     ledger.post_batch(deposit(Decimal("500.00")))
     view = BalanceView(ledger)
-    assert chk.pre_posting_hook(withdrawal(Decimal("500.00")), view).accepted
-    assert not chk.pre_posting_hook(withdrawal(Decimal("500.01")), view).accepted
+    assert chk.validate_posting(withdrawal(Decimal("500.00")), view).accepted
+    assert not chk.validate_posting(withdrawal(Decimal("500.01")), view).accepted
 
 
 # -- fee waiver --------------------------------------------------------------

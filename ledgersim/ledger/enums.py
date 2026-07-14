@@ -3,12 +3,12 @@
 Sign convention (double-entry, documented once here and relied on everywhere):
 
 Every posting is either a DEBIT or a CREDIT of a positive amount. A journal
-entry (a PostingInstructionBatch) balances when, per asset, the sum of debit
+entry (a PostingBatch) balances when, per asset, the sum of debit
 amounts equals the sum of credit amounts. That balancing rule is independent of
 the account types involved.
 
 How a posting changes an account's "net balance" depends on the account's
-T-side (``Tside``):
+balance side (``BalanceSide``):
 
   ASSET  accounts increase on a DEBIT and decrease on a CREDIT.
   LIABILITY accounts increase on a CREDIT and decrease on a DEBIT.
@@ -23,7 +23,7 @@ from __future__ import annotations
 from enum import StrEnum
 
 
-class Tside(StrEnum):
+class BalanceSide(StrEnum):
     """Which side of the ledger an account naturally increases on."""
 
     ASSET = "ASSET"
@@ -40,23 +40,23 @@ class Direction(StrEnum):
 class Phase(StrEnum):
     """Balance phase for a posting.
 
-    PENDING_OUT and PENDING_IN model authorised-but-not-settled movements (an
-    outgoing or incoming hold). COMMITTED is settled money.
+    AUTH_OUTGOING and AUTH_INCOMING model authorised-but-not-settled movements (an
+    outgoing or incoming hold). SETTLED is money that has cleared.
     """
 
-    PENDING_OUT = "PENDING_OUT"
-    PENDING_IN = "PENDING_IN"
-    COMMITTED = "COMMITTED"
+    AUTH_OUTGOING = "AUTH_OUTGOING"
+    AUTH_INCOMING = "AUTH_INCOMING"
+    SETTLED = "SETTLED"
 
 
-def signed_delta(tside: Tside, direction: Direction, amount):
+def signed_delta(side: BalanceSide, direction: Direction, amount):
     """Return the change to an account's net balance for a posting.
 
     The result uses the account's natural direction: a positive number means the
     account's net balance increases.
     """
 
-    increases = (tside == Tside.ASSET and direction == Direction.DEBIT) or (
-        tside == Tside.LIABILITY and direction == Direction.CREDIT
+    increases = (side == BalanceSide.ASSET and direction == Direction.DEBIT) or (
+        side == BalanceSide.LIABILITY and direction == Direction.CREDIT
     )
     return amount if increases else -amount

@@ -1,11 +1,11 @@
 """CheckingAccount product contract.
 
-pre_posting_hook enforces an overdraft limit: a batch is rejected when it would
-take the committed balance below ``-overdraft_limit``. A balance sitting exactly
-at ``-overdraft_limit`` is allowed; one cent further is not.
+validate_posting enforces an overdraft limit: a batch is rejected when it would
+take the settled balance below ``-overdraft_limit``. A balance sitting exactly at
+``-overdraft_limit`` is allowed; one cent further is not.
 
 Once a month, on the last day of the month, a maintenance fee is charged. The
-fee is waived when the month's average committed balance is at or above
+fee is waived when the month's average settled balance is at or above
 ``fee_waiver_threshold``.
 
 Double-entry:
@@ -18,8 +18,8 @@ import calendar
 from datetime import date
 from decimal import Decimal
 
-from ..ledger.enums import Direction, Phase, Tside, signed_delta
-from ..ledger.model import Posting, PostingInstructionBatch
+from ..ledger.enums import BalanceSide, Direction, Phase, signed_delta
+from ..ledger.model import Posting, PostingBatch
 from .base import BalanceView, Parameter, PostingResponse, ProductContract
 from .internal_accounts import FEE_INCOME
 
@@ -33,7 +33,7 @@ class CheckingAccount(ProductContract):
             Decimal,
             default=Decimal("0"),
             minimum=Decimal("0"),
-            description="How far below zero the committed balance may go.",
+            description="How far below zero the settled balance may go.",
         ),
         "maintenance_fee": Parameter(
             "maintenance_fee",
@@ -47,7 +47,7 @@ class CheckingAccount(ProductContract):
             Decimal,
             default=Decimal("0"),
             minimum=Decimal("0"),
-            description="Average committed balance at or above which the fee is waived.",
+            description="Average settled balance at or above which the fee is waived.",
         ),
     }
     EVENT_TYPES = [APPLY_FEE]
@@ -59,14 +59,14 @@ class CheckingAccount(ProductContract):
 
     # -- hooks ----------------------------------------------------------------
 
-    def pre_posting_hook(
-        self, batch: PostingInstructionBatch, balances: BalanceView
+    def validate_posting(
+        self, batch: PostingBatch, balances: BalanceView
     ) -> PostingResponse:
-        current = balances.committed(self.account_id, self.asset)
+        current = balances.settled(self.account_id, self.asset)
         delta = Decimal("0")
         for posting in batch.postings:
-            if posting.account_id == self.account_id and posting.phase == Phase.COMMITTED:
-                delta += signed_delta(Tside.LIABILITY, posting.direction, posting.amount)
+            if posting.account_id == self.account_id and posting.phase == Phase.SETTLED:
+                delta += signed_delta(BalanceSide.LIABILITY, posting.direction, posting.amount)
         projected = current + delta
         limit = -self.params["overdraft_limit"]
         if projected < limit:
@@ -81,22 +81,22 @@ class CheckingAccount(ProductContract):
             return on_date.day == last_day
         return False
 
-    def scheduled_event_hook(
+    def on_scheduled_event(
         self, event: str, on_date: date, balances: BalanceView
-    ) -> list[PostingInstructionBatch]:
+    ) -> list[PostingBatch]:
         if event != APPLY_FEE:
             return []
         fee = self.params["maintenance_fee"]
         if fee <= 0:
             return []
         month_start = date(on_date.year, on_date.month, 1)
-        average = balances.average_committed(self.account_id, self.asset, month_start, on_date)
+        average = balances.average_settled(self.account_id, self.asset, month_start, on_date)
         if average >= self.params["fee_waiver_threshold"]:
             return []  # waived
-        batch = PostingInstructionBatch(
+        batch = PostingBatch(
             postings=[
-                Posting(self.account_id, fee, Direction.DEBIT, self.asset, Phase.COMMITTED),
-                Posting(FEE_INCOME, fee, Direction.CREDIT, self.asset, Phase.COMMITTED),
+                Posting(self.account_id, fee, Direction.DEBIT, self.asset, Phase.SETTLED),
+                Posting(FEE_INCOME, fee, Direction.CREDIT, self.asset, Phase.SETTLED),
             ],
             metadata={"event": APPLY_FEE},
         )

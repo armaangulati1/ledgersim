@@ -5,7 +5,7 @@ Deterministic, I/O-free double-entry ledger with balance phases.
 
 from __future__ import annotations
 
-from .enums import Direction, Phase, Tside, signed_delta
+from .enums import BalanceSide, Direction, Phase, signed_delta
 from .errors import (
     LedgerError,
     SettlementError,
@@ -19,12 +19,12 @@ from .journal import (
     new_asset_account,
     new_liability_account,
 )
-from .model import Account, Posting, PostingInstructionBatch, make_transfer
+from .model import Account, Posting, PostingBatch, make_transfer
 
 __all__ = [
     "Direction",
     "Phase",
-    "Tside",
+    "BalanceSide",
     "signed_delta",
     "LedgerError",
     "UnbalancedBatchError",
@@ -33,7 +33,7 @@ __all__ = [
     "SettlementError",
     "Account",
     "Posting",
-    "PostingInstructionBatch",
+    "PostingBatch",
     "make_transfer",
     "Ledger",
     "JournalEntry",

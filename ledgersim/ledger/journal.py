@@ -2,7 +2,7 @@
 
 The ledger is deterministic and does no I/O. Every accepted batch is appended to
 an immutable journal, and per-(account, asset, phase) net balances are updated
-in step. Pending postings can later be settled (moved to COMMITTED) or released
+in step. Pending postings can later be settled (moved to SETTLED) or released
 (cancelled).
 """
 
@@ -11,9 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from .enums import Direction, Phase, Tside, signed_delta
+from .enums import BalanceSide, Direction, Phase, signed_delta
 from .errors import SettlementError, UnknownAccountError, UnknownPostingError
-from .model import Account, PostingInstructionBatch
+from .model import Account, PostingBatch
 
 
 @dataclass
@@ -22,7 +22,7 @@ class JournalEntry:
 
     seq: int
     kind: str  # "BATCH", "SETTLE", or "RELEASE"
-    batch: PostingInstructionBatch | None = None
+    batch: PostingBatch | None = None
     detail: dict = field(default_factory=dict)
 
 
@@ -61,7 +61,7 @@ class Ledger:
 
     # -- posting --------------------------------------------------------------
 
-    def post_batch(self, batch: PostingInstructionBatch) -> JournalEntry:
+    def post_batch(self, batch: PostingBatch) -> JournalEntry:
         """Validate and apply a batch. Raises UnbalancedBatchError if it does not net to zero."""
 
         batch.validate_balanced()
@@ -75,10 +75,10 @@ class Ledger:
 
         for index, posting in enumerate(batch.postings):
             account = self.account(posting.account_id)
-            delta = signed_delta(account.tside, posting.direction, posting.amount)
+            delta = signed_delta(account.side, posting.direction, posting.amount)
             self._add(posting.account_id, posting.asset, posting.phase, delta)
 
-            if posting.phase in (Phase.PENDING_OUT, Phase.PENDING_IN):
+            if posting.phase in (Phase.AUTH_OUTGOING, Phase.AUTH_INCOMING):
                 pid = posting.posting_id or f"e{entry.seq}:{index}"
                 if pid in self._pending:
                     raise SettlementError(f"duplicate pending posting id: {pid!r}")
@@ -96,24 +96,24 @@ class Ledger:
     # -- settlement / release -------------------------------------------------
 
     def settle(self, posting_id: str, amount: Decimal | None = None) -> JournalEntry:
-        """Move ``amount`` of a pending posting from its pending phase to COMMITTED.
+        """Move ``amount`` of a pending posting from its pending phase to SETTLED.
 
         ``amount`` defaults to the full remaining pending amount.
         """
 
         record, amt = self._take_pending(posting_id, amount)
         account = self.account(record.account_id)
-        delta = signed_delta(account.tside, record.direction, amt)
+        delta = signed_delta(account.side, record.direction, amt)
         self._add(record.account_id, record.asset, record.phase, -delta)
-        self._add(record.account_id, record.asset, Phase.COMMITTED, delta)
+        self._add(record.account_id, record.asset, Phase.SETTLED, delta)
         return self._log_pending_change("SETTLE", record, amt)
 
     def release(self, posting_id: str, amount: Decimal | None = None) -> JournalEntry:
-        """Cancel ``amount`` of a pending posting. Nothing moves to COMMITTED."""
+        """Cancel ``amount`` of a pending posting. Nothing moves to SETTLED."""
 
         record, amt = self._take_pending(posting_id, amount)
         account = self.account(record.account_id)
-        delta = signed_delta(account.tside, record.direction, amt)
+        delta = signed_delta(account.side, record.direction, amt)
         self._add(record.account_id, record.asset, record.phase, -delta)
         return self._log_pending_change("RELEASE", record, amt)
 
@@ -139,21 +139,22 @@ class Ledger:
     # -- queries --------------------------------------------------------------
 
     def balance(
-        self, account_id: str, asset: str, phase: Phase = Phase.COMMITTED
+        self, account_id: str, asset: str, phase: Phase = Phase.SETTLED
     ) -> Decimal:
         return self._balances.get((account_id, asset, phase), Decimal("0"))
 
     def available_balance(self, account_id: str, asset: str) -> Decimal:
-        """Committed balance reduced by any outgoing pending holds.
+        """Settled balance reduced by any outgoing authorization holds.
 
-        For a LIABILITY customer account, an outgoing hold (PENDING_OUT credited
-        away) already lowers the pending phase balance, so available spendable
-        money is committed plus the (negative) pending-out contribution.
+        For a LIABILITY customer account, an outgoing hold debits the account in
+        the AUTH_OUTGOING phase, which lowers that phase's balance. Available
+        spendable money is therefore the settled balance plus the (negative)
+        outgoing-hold contribution.
         """
 
-        committed = self.balance(account_id, asset, Phase.COMMITTED)
-        pending_out = self.balance(account_id, asset, Phase.PENDING_OUT)
-        return committed + pending_out
+        settled = self.balance(account_id, asset, Phase.SETTLED)
+        outgoing_hold = self.balance(account_id, asset, Phase.AUTH_OUTGOING)
+        return settled + outgoing_hold
 
     @property
     def journal(self) -> list[JournalEntry]:
@@ -191,8 +192,8 @@ class Ledger:
 
 
 def new_liability_account(ledger: Ledger, account_id: str, currency: str) -> Account:
-    return ledger.register_account(Account(account_id, currency, Tside.LIABILITY))
+    return ledger.register_account(Account(account_id, currency, BalanceSide.LIABILITY))
 
 
 def new_asset_account(ledger: Ledger, account_id: str, currency: str) -> Account:
-    return ledger.register_account(Account(account_id, currency, Tside.ASSET))
+    return ledger.register_account(Account(account_id, currency, BalanceSide.ASSET))

@@ -21,14 +21,14 @@ earning 2.5% APY, defined and run for a month:
 from decimal import Decimal
 from datetime import date
 
-from ledgersim.ledger import Ledger, Account, Tside, make_transfer
+from ledgersim.ledger import Ledger, Account, BalanceSide, make_transfer
 from ledgersim.contracts import (
     SavingsAccount, run_simulation, setup_internal_accounts, INTEREST_ACCRUED,
 )
 from ledgersim.contracts.internal_accounts import EXTERNAL_CASH
 
 ledger = Ledger()
-ledger.register_account(Account("alice", "USD", Tside.LIABILITY))
+ledger.register_account(Account("alice", "USD", BalanceSide.LIABILITY))
 setup_internal_accounts(ledger, "USD")
 
 savings = SavingsAccount(account_id="alice", asset="USD", apy=Decimal("0.025"), payout_day=1)
@@ -61,15 +61,20 @@ independently computed closed-form value.
 
 This matters, so it is near the top.
 
-- LedgerSim is an independent, weekend-scale simulation, informed only by
-  publicly available descriptions of how modern core banking ledgers work.
-- It is NOT Thought Machine's Vault, it does not use or reproduce the Vault API,
-  and it copies no proprietary interface. Names like "product contract" and
-  "posting instruction batch" are generic double-entry concepts.
+- The architecture here, namely Python product contracts with lifecycle hooks
+  running on a double-entry postings ledger, is inspired by the publicly
+  described design of cloud-native core banking platforms, notably Thought
+  Machine's Vault.
+- All identifiers, interfaces, and code in this repository are LedgerSim's own.
+  It does not use, reproduce, or claim access to the Vault API, which is not
+  publicly documented.
+- LedgerSim is an independent, weekend-scale simulation. It is not a bank, it is
+  not production software, and it is not affiliated with Thought Machine.
 - There is no ISO 20022, no real payments rail, no settlement network, no
   production hardening, and no regulatory or compliance claim of any kind.
-- The agent layer is scored on a small golden set, and every miss is disclosed.
-  The scoring is field-level exact match, not a vibe check.
+- The agent layer is scored on a small golden set with field-level exact match,
+  and every miss is disclosed. Live accuracy numbers are marked PENDING until the
+  eval runs against the real model.
 - Money math uses `decimal.Decimal` everywhere. Floats are never used for money.
 - Offline tests: run `pytest -m "not network" -q`. The exact count is stated
   below and the live LLM tests are excluded from that command.
@@ -88,40 +93,41 @@ dependencies beyond the Python standard library.
              |  golden-set eval, field-level accuracy         |
              +-----------------------------------------------+
                                  | validated parameters
-   Layer 2   +-----------------------------------------------+
-   contracts |  ProductContract                              |
-             |    pre_posting_hook(batch, balances)          |
-             |    scheduled_event_hook(event, date, balances)|
-             |  SavingsAccount        CheckingAccount        |
-             |  run_simulation(): day-by-day, deterministic  |
-             +-----------------------------------------------+
-                                 | balanced PostingInstructionBatch
-   Layer 1   +-----------------------------------------------+
-   ledger    |  Ledger: append-only journal                  |
-             |  balances by (account, asset, phase)          |
-             |  batches must net to zero per asset           |
-             |  pending -> committed settle / release        |
-             +-----------------------------------------------+
+   Layer 2   +-------------------------------------------------+
+   contracts |  ProductContract                                |
+             |    validate_posting(batch, balances)            |
+             |    on_scheduled_event(event, date, balances)    |
+             |  SavingsAccount        CheckingAccount          |
+             |  run_simulation(): day-by-day, deterministic    |
+             +-------------------------------------------------+
+                                 | balanced PostingBatch
+   Layer 1   +-------------------------------------------------+
+   ledger    |  Ledger: append-only journal                    |
+             |  balances by (account, asset, phase)            |
+             |  batches must net to zero per asset             |
+             |  hold -> settle / release                       |
+             +-------------------------------------------------+
 ```
 
 ### Layer 1: the postings ledger
 
 The ledger is deterministic and does no I/O. Its unit of change is a
-`PostingInstructionBatch`, a set of debit and credit postings. A batch is
+`PostingBatch`, a set of debit and credit postings. A batch is
 accepted only if, per asset, total debits equal total credits. An unbalanced
 batch is rejected with a typed `UnbalancedBatchError` and the ledger is left
 untouched.
 
-Sign convention. Each account has a T-side. ASSET accounts increase on a debit
-and decrease on a credit. LIABILITY accounts increase on a credit and decrease
-on a debit. A customer deposit account is modelled as a LIABILITY, so a deposit
-credits it and a withdrawal debits it, which matches intuition.
+Sign convention. Each account has a balance side (`BalanceSide`). ASSET accounts
+increase on a debit and decrease on a credit. LIABILITY accounts increase on a
+credit and decrease on a debit. A customer deposit account is modelled as a
+LIABILITY, so a deposit credits it and a withdrawal debits it, which matches
+intuition.
 
-Phases. A posting lands in one of three phases: `PENDING_OUT`, `PENDING_IN`, or
-`COMMITTED`. Pending postings model authorised-but-not-settled holds. Each
-pending posting can later be settled, which moves it into `COMMITTED`, or
+Phases. A posting lands in one of three phases: `AUTH_OUTGOING`, `AUTH_INCOMING`,
+or `SETTLED`. The two authorization phases model authorised-but-not-settled
+holds. Each held posting can later be settled, which moves it into `SETTLED`, or
 released, which cancels it. Balances are queryable per `(account, asset, phase)`,
-and `available_balance` nets committed money against outgoing holds.
+and `available_balance` nets settled money against outgoing holds.
 
 ### Layer 2: product contracts
 
@@ -131,14 +137,15 @@ from the ledger.
 
 The hook lifecycle, driven by `run_simulation` for each day in range:
 
-1. `pre_posting_hook(batch, balances)` runs for each incoming external batch and
+1. `validate_posting(batch, balances)` runs for each incoming external batch and
    returns accept, or reject with a reason. CheckingAccount uses it to enforce
-   the overdraft limit: a batch that would push the committed balance below
-   `-overdraft_limit` is rejected. A balance landing exactly at the limit is
-   allowed; one cent further is not.
-2. End-of-day committed balances are recorded, which feeds the month-average
+   the overdraft limit: a batch that would push the available balance below
+   `-overdraft_limit` is rejected. Available balance is the settled balance net
+   of outgoing authorization holds, so an unsettled hold reduces the headroom. A
+   balance landing exactly at the limit is allowed; one cent further is not.
+2. End-of-day settled balances are recorded, which feeds the month-average
    calculation used by fee waivers.
-3. `scheduled_event_hook(event, date, balances)` fires for every event the
+3. `on_scheduled_event(event, date, balances)` fires for every event the
    contract says is due that day, and each call returns its own balanced
    batches.
 
@@ -149,10 +156,12 @@ so the whole ledger always nets to zero per asset:
   rounded to `accrual_precision` decimal places (default 5). Accrual debits an
   internal interest-expense account and credits an internal interest-accrued
   account. On `payout_day` each month, the accrued interest is paid into the
-  customer account, rounded to cents.
+  customer account, rounded to cents. The day-count convention is Actual/365
+  Fixed: every day accrues `apy / 365` and leap years are not special-cased, so a
+  366-day year accrues one extra day of interest.
 - CheckingAccount charges a monthly maintenance fee on the last day of the
   month, debiting the customer account and crediting an internal fee-income
-  account. The fee is waived when the month's average committed balance is at or
+  account. The fee is waived when the month's average settled balance is at or
   above `fee_waiver_threshold`. The average is computed across the calendar
   month, so mid-month swings are handled correctly.
 
@@ -206,20 +215,21 @@ pip install -e ".[agent]"      # optional: adds the Anthropic SDK for layer 3
 Run the offline test suite and the linter:
 
 ```bash
-pytest -m "not network" -q     # 59 tests pass, the 1 live test is excluded
+pytest -m "not network" -q     # 60 tests pass, the 1 live test is excluded
 ruff check .
 ```
 
 ## Test coverage
 
-The default command `pytest -m "not network" -q` runs 59 offline tests and
+The default command `pytest -m "not network" -q` runs 60 offline tests and
 excludes 1 network-marked live test. Coverage includes: unbalanced batches
-rejected; pending settlement and release; the 30-day savings accrual reconciled
-to an independently computed closed-form value; month-boundary payout; overdraft
-exactly at the limit accepted and one cent over rejected; fee waiver exactly at
-the threshold; average-balance computation with mid-month swings; leap-day and
-month-length scheduling; parameter validation rejecting garbage from the agent
-layer; and the eval scorer scoring a synthetic known-answer run.
+rejected; hold settlement and release; the 30-day savings accrual reconciled to
+an independently computed closed-form value; month-boundary payout; overdraft
+exactly at the limit accepted and one cent over rejected; an outgoing hold
+reducing overdraft headroom; fee waiver exactly at the threshold; average-balance
+computation with mid-month swings; leap-day and month-length scheduling;
+parameter validation rejecting garbage from the agent layer; and the eval scorer
+scoring a synthetic known-answer run.
 
 ## Repository layout
 

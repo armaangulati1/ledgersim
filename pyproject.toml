@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ledgersim"
+version = "0.1.0"
+description = "A mini core-banking ledger with Python product contracts and an agentic configuration layer."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Armaan Gulati" }]
+keywords = ["ledger", "double-entry", "core-banking", "smart-contracts", "simulation"]
+
+# Layers 1 and 2 have zero runtime dependencies beyond the standard library.
+dependencies = []
+
+[project.optional-dependencies]
+# Layer 3 (the agentic config layer) needs the Anthropic SDK.
+agent = ["anthropic>=0.39"]
+# Developer tooling.
+dev = ["pytest>=8.0", "ruff>=0.6"]
+
+[tool.setuptools.packages.find]
+include = ["ledgersim*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "network: tests that make live network calls (excluded from the default suite).",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

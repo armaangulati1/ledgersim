@@ -21,7 +21,7 @@ class LLMClient(Protocol):
 
 
 class AnthropicClient:
-    """Thin wrapper over the Anthropic SDK. Temperature is fixed at 0."""
+    """Thin wrapper over the Anthropic SDK."""
 
     def __init__(self, api_key: str | None = None, model: str = MODEL) -> None:
         try:
@@ -39,7 +39,6 @@ class AnthropicClient:
         message = self._client.messages.create(
             model=self._model,
             max_tokens=1024,
-            temperature=0,
             messages=[{"role": "user", "content": prompt}],
         )
         return message.content[0].text

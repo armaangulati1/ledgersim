@@ -169,7 +169,7 @@ so the whole ledger always nets to zero per asset:
 
 `spec_to_params(text, client)` converts a description such as "2.5% APY accrued
 daily, paid monthly; $5 monthly fee waived above $1,500 average balance" into a
-parameter dict. It calls Claude (model `claude-sonnet-5`, temperature 0) with a
+parameter dict. It calls Claude (model `claude-sonnet-5`) with a
 strict JSON schema, extracts the JSON, and validates it against the same
 declared parameter types the contracts use. Out-of-range or wrong-typed values
 are rejected. A required field the text never mentions (for example APY on a

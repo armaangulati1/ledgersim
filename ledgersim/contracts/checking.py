@@ -1,8 +1,10 @@
 """CheckingAccount product contract.
 
 validate_posting enforces an overdraft limit: a batch is rejected when it would
-take the settled balance below ``-overdraft_limit``. A balance sitting exactly at
-``-overdraft_limit`` is allowed; one cent further is not.
+take the available balance below ``-overdraft_limit``. Available balance is the
+settled balance net of outgoing authorization holds, so an unsettled hold
+reduces the spending headroom. A balance sitting exactly at ``-overdraft_limit``
+is allowed; one cent further is not.
 
 Once a month, on the last day of the month, a maintenance fee is charged. The
 fee is waived when the month's average settled balance is at or above
@@ -33,7 +35,7 @@ class CheckingAccount(ProductContract):
             Decimal,
             default=Decimal("0"),
             minimum=Decimal("0"),
-            description="How far below zero the settled balance may go.",
+            description="How far below zero the available balance may go.",
         ),
         "maintenance_fee": Parameter(
             "maintenance_fee",
@@ -62,10 +64,16 @@ class CheckingAccount(ProductContract):
     def validate_posting(
         self, batch: PostingBatch, balances: BalanceView
     ) -> PostingResponse:
-        current = balances.settled(self.account_id, self.asset)
+        # Use available balance (settled net of outgoing holds), so an
+        # authorized-but-unsettled hold already reduces the headroom this new
+        # batch is measured against.
+        current = balances.available(self.account_id, self.asset)
         delta = Decimal("0")
         for posting in batch.postings:
-            if posting.account_id == self.account_id and posting.phase == Phase.SETTLED:
+            if posting.account_id == self.account_id and posting.phase in (
+                Phase.SETTLED,
+                Phase.AUTH_OUTGOING,
+            ):
                 delta += signed_delta(BalanceSide.LIABILITY, posting.direction, posting.amount)
         projected = current + delta
         limit = -self.params["overdraft_limit"]

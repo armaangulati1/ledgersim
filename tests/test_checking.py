@@ -13,7 +13,16 @@ from ledgersim.contracts import (
 )
 from ledgersim.contracts.base import BalanceView
 from ledgersim.contracts.internal_accounts import EXTERNAL_CASH
-from ledgersim.ledger import Account, BalanceSide, Ledger, make_transfer
+from ledgersim.ledger import (
+    Account,
+    BalanceSide,
+    Direction,
+    Ledger,
+    Phase,
+    Posting,
+    PostingBatch,
+    make_transfer,
+)
 
 ASSET = "USD"
 
@@ -65,6 +74,42 @@ def test_overdraft_with_existing_balance():
     # 200 balance, 50 overdraft -> can withdraw up to 250.
     assert chk.validate_posting(withdrawal(Decimal("250.00")), view).accepted
     assert not chk.validate_posting(withdrawal(Decimal("250.01")), view).accepted
+
+
+def test_outgoing_hold_reduces_overdraft_headroom():
+    """An authorized-but-unsettled outgoing hold must count against the limit.
+
+    With an $80 outbound hold in place and a $100 overdraft limit, a further $30
+    settled withdrawal breaches the limit only because the hold is counted. The
+    same $30 withdrawal without the hold is accepted, which proves the hold is
+    the cause of the rejection.
+    """
+
+    ledger = fresh_ledger()
+    chk = CheckingAccount(account_id="chk", asset=ASSET, overdraft_limit=Decimal("100.00"))
+
+    # Without any hold, a $30 withdrawal from a zero balance is within the limit.
+    assert chk.validate_posting(withdrawal(Decimal("30.00")), BalanceView(ledger)).accepted
+
+    # Place an $80 outgoing authorization hold directly on the ledger.
+    hold = PostingBatch(
+        postings=[
+            Posting("chk", Decimal("80.00"), Direction.DEBIT, ASSET, Phase.AUTH_OUTGOING, "h"),
+            Posting(
+                EXTERNAL_CASH, Decimal("80.00"), Direction.CREDIT, ASSET, Phase.AUTH_OUTGOING, "hb"
+            ),
+        ]
+    )
+    ledger.post_batch(hold)
+    assert ledger.available_balance("chk", ASSET) == Decimal("-80.00")
+
+    # Now the same $30 withdrawal would take available to -110, past the -100 limit.
+    response = chk.validate_posting(withdrawal(Decimal("30.00")), BalanceView(ledger))
+    assert not response.accepted
+    assert "overdraft" in response.reason
+
+    # A $20 withdrawal lands exactly at -100 and is still accepted.
+    assert chk.validate_posting(withdrawal(Decimal("20.00")), BalanceView(ledger)).accepted
 
 
 def test_within_balance_always_accepted():
